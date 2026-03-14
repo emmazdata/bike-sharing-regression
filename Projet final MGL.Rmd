@@ -1,0 +1,284 @@
+---
+title: "Projet"
+output: html_document
+date: "2025-01-24"
+---
+rm(list = ls())
+data = read.csv("/Users/emmazouari/Documents/M1/S1/Modele_lineaire/projet/projet.csv", header = TRUE, row.names = 1) # on telecharge le jeu de donnée
+data$saison = as.factor(data$saison)
+data$mois = as.factor(data$mois)  
+data$jour_mois = as.factor(data$jour_mois)
+data$jour_semaine = as.factor(data$jour_semaine)
+data$horaire = as.factor(data$horaire)
+data$jour_travail  = as.factor(data$jour_travail)
+data$vacances = as.factor(data$vacances)
+data$meteo = as.factor(data$meteo)
+str(data) #on verifie si les variables qualitative sont bien identifiées 
+
+#1. representation des variables quantitative (visualisation)
+#ces representation permettent de visualiser la repartitions des données parmis nos observations 
+library(gridExtra)
+library(ggplot2)
+p <- ggplot(data)
+p1 <- p + geom_boxplot(aes(y= velos),col="black",fill="green")
+p2 <- p + geom_boxplot(aes(y=humidite),col="black",fill="pink")
+p3 <- p + geom_boxplot(aes(y=vent),col="black",fill="blue")
+p4 <- p + geom_boxplot(aes(y=temperature1),col="black",fill="purple")
+p9 <- p + geom_boxplot(aes(y=temperature1),col="black",fill="orange")
+
+p5 <- p + geom_histogram(aes(x=velos),col="blue",fill="black")
+p6 <- p + geom_histogram(aes(x=humidite),col="purple",fill="black")
+p7 <- p + geom_histogram(aes(x=vent),col="green",fill="black")
+p8 <- p + geom_histogram(aes(x=temperature1),col="pink",fill="black")
+p10 <- p + geom_histogram(aes(x=temperature2),col="orange",fill="black")
+grid.arrange(p1, p2, p3,p4,p9,p5,p6,p7,p8,p10, ncol=5, nrow = 2)
+
+p11 <- p +  geom_bar(aes(x=saison),col="black",fill="purple")
+p12 <- p + geom_bar(aes(x=mois),fill="green",col="black")
+p13 <- p + geom_bar(aes(x=jour_mois),fill="blue",col="black")
+p14 <- p +  geom_bar(aes(x=jour_semaine),col="black",fill="purple")
+p15 <- p + geom_bar(aes(x=horaire),fill="green",col="black")
+p16 <- p + geom_bar(aes(x=jour_travail),fill="blue",col="black")
+p17 <- p + geom_bar(aes(x=vacances),fill="green",col="black")
+p18 <- p + geom_bar(aes(x=meteo),fill="blue",col="black")
+grid.arrange(p11, p12, p13,p14, p15, p16, p17, p18, ncol=4, nrow = 2)
+
+#2. Faisons l'association entre le nombre de vélos loués et des variables prédictives (visualisation): 
+
+# modele de régression lineaire simple avec comme variable humidité:
+library(ggplot2)
+library(plotly)
+p19<-ggplot(data) + aes(x = humidite, y = velos) + geom_point(col = 'red', size = 0.5) + geom_smooth(method = "lm", se = FALSE)
+ggplotly(p19) 
+
+#modèle Anova a 1 facteurs
+library(ggplot2)
+ggplot(data, aes(y=velos, x=horaire,colour=horaire ,fill=horaire))+ 
+  geom_boxplot(alpha=0.5, outlier.alpha=0)+geom_jitter(width=0.25,size=1)+
+  stat_summary(fun=mean, colour="black", geom="point",shape=18, size=3)
+
+#modèle Ancova
+library(ggplot2)
+library(plotly)
+p20<-ggplot(data) + aes(x = humidite, y = velos, color = horaire) + geom_point(col = 'red', size = 0.5) + geom_smooth(method = "lm", se = FALSE)
+ggplotly(p20) 
+
+#3. Faisons un travail sur les correlations qu'il y a entre les variables quantitatives
+
+data2 <- data[, c((ncol(data)-4):ncol(data))]
+library(GGally)
+ggpairs(data2)
+data = data[, -13] # on supprime donc la variable temperature 2 puisqu'elle a une tres forte correlation avec temperature 1
+
+#4. Centrons et reduisons les données des variables quantitative pour une meilleure visualisation
+
+cols_continues <- c("velos", "humidite", "vent", "temperature1")
+data[cols_continues] <- scale(data[cols_continues], center = TRUE, scale = TRUE)
+velos = data$velos
+mean(velos) #vérification
+var(velos)
+
+#5. voyons ce que ca donne si l'on considere que la variable velos suit une loi gausienne 
+
+Tr = rsample::initial_split(data, prop = 0.8)
+train<- rsample::training(Tr)
+test <- rsample::testing(Tr)
+
+mod = lm(velos~., data = train)
+library(MASS)
+mod_opt<-stepAIC(mod,~.,trace=T,direction=c("backward")) #utilisation de la méthode backward
+summary(mod_opt) #bon R2: proche de 0.75
+anova(mod, mod_opt) # p valeur largement au dessus de 0.05 %
+plot(mod_opt) # [P1]-[P4] sont vérifiées 
+library(car)
+durbinWatsonTest(mod_opt) # p_value superieur a 0.05% ainsi on a bien non corrélation
+shapiro.test(residuals(mod_opt)) #p value sinferieur a 0.05* ce qui donne au moins une forme gaussienne
+influenceIndexPlot(mod,vars="cook") # aucun depasse 1, ainsi par la notion de distance de cook il n'y a pas d'outlier.
+
+#on remarque une forme particulière des residus que l'on peut regler en modifiant une variable quantitative 
+
+mod2_opt = lm(velos~ saison + mois + humidite + I(vent**2) + temperature1 , data = train)
+plot(mod2_opt)
+
+#on regarde si le modele est valide. 
+library(Metrics)
+
+RMSE_modopt_train= rmse(train$velos,predict(mod_opt, newdata = train))
+RMSE_modopt_test= rmse(test$velos,predict(mod_opt, newdata = test))
+
+RMSE_mod_train= rmse(train$velos,predict(mod, newdata = train))
+RMSE_mod_test= rmse(test$velos,predict(mod, newdata = test))
+
+RMSE_modopt2_train= rmse(train$velos,predict(mod2_opt, newdata = train))
+RMSE_modopt2_test= rmse(test$velos,predict(mod2_opt, newdata = test))
+
+
+RMSE_train<-c(RMSE_modopt_train,RMSE_mod_train, RMSE_modopt2_train)
+RMSE_test<-c(RMSE_modopt_test,RMSE_mod_test, RMSE_modopt2_test)
+RMSE<-rbind.data.frame(RMSE_train,RMSE_test)
+names(RMSE)<-c('mod_opt','mod', "mod2_opt")
+row.names(RMSE)<-c('Train','Test')
+RMSE #en sachant que les valeurs train et test sont très proches on peut en deduire que le modele n'est pas en overfitting (on a une bonne prediction)
+# on voit egalement que le modele optimiser a une meilleur prediction que le premier puisqu'il y a un ecart plus faible.
+# on remarque ici que l'ecart entre le train est test est plus elevé pour le mod2_opt ce qui implique que c'est un moins bon modele que celui mod_opt meme si il a une valeur plus elevée.  
+
+# pour plus de précision verifiant par calcul du MSE à la main :
+velosvrai = test$velos
+velospredict1 = predict(mod_opt, newdata = test, type = "response")
+mse_modopt = mean((velosvrai - velospredict1)^2) #mse de 0.2681647: bon mse
+mse_modopt
+
+velospredict2 = predict(mod2_opt, newdata = test, type = "response")
+mse_mod2opt = mean((velosvrai - velospredict2)^2) #mse de 0.5388635: moins bon MSE
+mse_mod2opt
+
+velospredict3 = predict(mod, newdata = test, type = "response")
+mse_mod3opt = mean((velosvrai - velospredict3)^2) #mse de 0.2827113: moins bon mais pas mauvais
+mse_mod3opt
+
+#petite interpreation des coefficients:
+summary(mod_opt) # on voit que beaucoup de variable ont une importance significative aux yeux de notre variable explicative velos et certaines non.nous allons les analyser en detail lors du travail sur les modèles anova.
+
+
+#Essayons d'améliorer notre modele mod_opt par une analyse concernant les variables qualitatives. Pour cela, on utilise des modeles anova ou ancova dans l'objectifs de faire des tests et d'analyser des potentiels correlations.  
+
+#ici je vais analyser seulement les modeles anova avec les facteurs choisit par notre modele optimal mod_opt. et ancova avec l'interaction qu'ils ont avec variable quantitative 
+summary(mod_opt) # on a saison, mois, horaire et meteo a anlyser
+
+#commencons par saison 
+moy_saison<-tapply(data$velos,list(saison=data$saison), mean)
+moy_saison # on peut imaginer que les saison 2 et 4 ont n'ont pas de differences significatives : les tests vont nous le garantir ou non. 
+
+mod1<-lm(velos~saison, data=data) #contrainte par defaut : on prend  l'estimateur de la saison 1 est nulle (reduit a l'intercept)
+summary(mod1) #on voit ici qu'il y a des difference significatif entre chaques modalité et la saison 1
+
+data$saison <- relevel(data$saison, ref = "2") #ici on change la modalité par defaut pour analyser les differences significatives cette fois avec la modalité 2
+levels(data$saison) #verification
+mod2 = lm(velos~saison, data = data) # nouveau modele 
+summary(mod2) # on voit ici qu'il n'y a pas de differnces significatives entre la saison 2 et 4 (p-valeur superieur a 0.05%)
+
+data$saison <- ifelse(data$saison %in% c("2", "4"), "2-4", as.character(data$saison)) #on regroupe 2 et 4
+mod3 = lm(velos~saison, data = data)
+summary(mod3) # légere amelioration sur le R2
+
+#puis par mois: 
+
+moy_mois<-tapply(data$velos,list(mois=data$mois), mean)
+moy_mois # on voit pas de differnce significatif avec juillet et aout. 
+
+mod1<-lm(velos~mois, data=data)
+summary(mod1) #rien à dire avec le premier mois
+data$mois <- relevel(data$mois, ref = "7") 
+levels(data$mois) #verification
+mod2 = lm(velos~mois, data = data) # nouveau modele 
+summary(mod2) # on peut alors regrouper  le mois 5 le mois 8 et le mois 9 et le mois 6. 
+
+data$mois <- ifelse(data$mois %in% c("7", "5", "8", "9", "6"), "5-6-7-8-9-6", as.character(data$mois)) #on regroupe 
+mod3 = lm(velos~mois, data = data)
+summary(mod3)
+
+#puis pour horraire: 
+
+moy_horraire<-tapply(data$velos,list(horaire=data$horaire), mean)
+moy_horraire # on ne voit pas de differnce significative avec juillet et aout. 
+
+mod1<-lm(velos~horaire, data=data)
+summary(mod1) #rien à dire avec le premier mois
+data$horaire <- relevel(data$horaire, ref = "3") 
+levels(data$horaire) #verification
+mod2 = lm(velos~horaire, data = data) # nouveau modele 
+summary(mod2) # on voit pas mal de non difference significative avec l'horraire 2 et 5 
+
+data$horaire <- ifelse(data$horaire %in% c("2", "5", "3"), "2-3-5", as.character(data$horaire)) #on regroupe 
+mod3 = lm(velos~horaire, data = data)
+summary(mod3)
+
+#puis pour meteo
+
+moy_meteo<-tapply(data$velos,list(meteo=data$meteo), mean)
+moy_meteo #rien à dire. 
+
+mod1<-lm(velos~meteo, data=data)
+summary(mod1) #rien à dire avec le premier mois
+ 
+#on peut analyser les amelioration faite ici. 
+mod = lm(velos~., data = data)
+mod3_opt<-stepAIC(mod,~.,trace=T,direction=c("backward")) 
+summary(mod3_opt)
+
+Tr = rsample::initial_split(data, prop = 0.8)
+train<- rsample::training(Tr)
+test <- rsample::testing(Tr)
+
+velosvrai = test$velos
+velospredict4 = predict(mod3_opt, newdata = test, type = "response")
+mse_modopt = mean((velosvrai - velospredict4)^2)
+mse_modopt #ca ne change pas énormément
+
+summary(mod3_opt)
+
+mod2 = lm(velos~ saison + mois + horaire + meteo +humidite + vent + temperature1 , data = train)
+
+summary(mod2)
+plot(mod2) # vérification des hypotheses 
+velospredict4 = predict(mod2, newdata = test, type = "response")
+mse_modopt = mean((velosvrai - velospredict4)^2)
+mse_modopt #ca ne change pas enormement 
+
+# on retient de cette etude que les modifications par anova n'ont qu'une utilité négligeable et qu'on privilegie le modele mod_opt decouvert au debut avec un mse de 0.2681647:
+# on peut faire des modeles ancova egalement. 
+mod1<-lm(velos~meteo*vent, data=data)
+summary(mod1)
+
+anova(mod1) # test de type 1
+Anova(mod1) # test de type 2. #meme p-valeur : cas etudié en sceance de t. 
+
+#6. on peut finalement considerer que la variable velos ne suit plus nécessairemebt une loi gaussienne et voir si on obtient un mse plus faible
+#on reprend
+data = read.csv("/Users/emmazouari/Documents/M1/S1/Modele_lineaire/projet/projet.csv", header = TRUE, row.names = 1) # on telecharge le jeu de donnée
+data$saison = as.factor(data$saison)
+data$mois = as.factor(data$mois)  
+data$jour_mois = as.factor(data$jour_mois)
+data$jour_semaine = as.factor(data$jour_semaine)
+data$horaire = as.factor(data$horaire)
+data$jour_travail  = as.factor(data$jour_travail)
+data$vacances = as.factor(data$vacances)
+data$meteo = as.factor(data$meteo)
+str(data)
+data = data[, -13]
+cols_continues <- c("velos", "humidite", "vent", "temperature1")
+data[cols_continues] <- scale(data[cols_continues], center = TRUE, scale = TRUE)
+velos = data$velos
+
+
+data$velos = data$velos - min(data$velos)
+data$velos[data$velos <= 0] <- 0.001
+Tr = rsample::initial_split(data, prop = 0.8)
+train<- rsample::training(Tr)
+test <- rsample::testing(Tr)
+
+mod = glm(velos~., data = train, family = Gamma(link = "log"))
+summary(mod)
+pvrai = test$velos
+p = predict(mod,newdata = test, type = "response")
+
+mean((p - pvrai)**2) # mse de 0.2511364. meilleur que precedamment. 
+
+library(MASS)
+mod_opt<-stepAIC(mod,~.,direction=c("backward"))
+
+pvrai = test$velos
+p = predict(mod_opt,newdata = test, type = "response")
+
+mean((p - pvrai)**2) # on a un mse de  0.2480758 ici donc meilleur mse qu'avant.
+
+mod2_opt = glm(velos~saison + mois + jour_semaine + horaire + jour_travail + meteo + vent + humidite + I(temperature1**2), data = train, family = Gamma(link = "log"))
+
+pvrai = test$velos
+p = predict(mod2_opt,newdata = test, type = "response")
+
+mean((p - pvrai)**2) # on a 0.2473728 : meilleur mse qu'avant. 
+
+
+
+
